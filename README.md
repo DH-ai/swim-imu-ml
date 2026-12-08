@@ -30,7 +30,7 @@ python -m swim_review --file ../stroke-practice/SYNTHETIC_STROKES_TRAIN.BIN --ma
 
 1. Press **Play** to see the wrist model and six-axis traces. **Pool lane** shows elapsed progress along marked lengths. For live preview, use **Live watch** with compatible USB or Bluetooth firmware.
 2. Select **stroke-01**, move the playhead to 4.70 seconds, and choose **Set end → Update segment**. Use **Save marks** to preserve the trim. For new annotations, choose **New**, select **Length**, **Stroke** or **Phase**, set both boundaries and add the label.
-3. Select a stroke to inspect duration, angular speed, acceleration and estimated rotation spans. **Export stroke feedback** creates a comparison table. **Export labeled CSV** preserves individual timestamped samples.
+3. Open **Coach feedback** at the top to compare early and late cycles of each marked style. Choose a row for a coaching prompt, then **Show selected stroke on timeline** to inspect the evidence. Select a stroke to inspect duration, angular speed, acceleration and estimated rotation spans. **Export stroke feedback** creates a comparison table. **Export labeled CSV** preserves individual timestamped samples.
 4. Choose **Export stroke features**, then **Train classifier**. Select the exported CSV and save the model JSON. Open the SECOND binary, load its matching marks, and select a stroke to see the suggested style. **Load classifier** restores a saved model after restarting the app.
 
 The per-stroke model uses labeled examples from at least two styles. The two generated motions have assigned teaching labels. Assess classification on independent pool recordings before reporting swimmer accuracy.

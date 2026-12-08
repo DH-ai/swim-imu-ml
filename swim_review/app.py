@@ -18,7 +18,7 @@ from demo.telemetry import DeviceError, Metadata, Sample, serial_events
 from swim_review.recording import (
     Motion, Segment, example_recording, export_segments, load_recording, read_review, save_review,
 )
-from swim_review import strokes
+from swim_review import coach, strokes
 from swim_review.scene import AXES, ICE, PoolView, WatchView
 from tools.session_io import LABELS, new_output
 from tools.swim_ble import preview_events
@@ -276,7 +276,8 @@ class ReviewWindow(QtW.QMainWindow):
         title_block.setSpacing(2)
         title_block.addWidget(title)
         title_block.addWidget(self.subtitle)
-        header = row(title_box, None,
+        self.coach_button = button("Coach feedback", lambda: coach.show(self), primary=True)
+        header = row(title_box, None, self.coach_button,
                      button("Open example", lambda: self.load(None)),
                      button("Live watch", self.show_live_controls),
                      button("Open SD recording…", self.pick_recording, primary=True), gap=9)
@@ -467,6 +468,7 @@ class ReviewWindow(QtW.QMainWindow):
 
     def update_modes(self):
         replay = self.recording is not None
+        self.coach_button.setEnabled(replay)
         self.details.setCurrentIndex(int(replay))
         self.mode_label.setText("SD REPLAY" if replay else f"LIVE {self.live_transport.upper()}")
         self.boot_clock.setVisible(replay)
