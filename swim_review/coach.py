@@ -6,7 +6,7 @@ from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt
 
 from swim_review import strokes
-from tools.session_io import SWIM_LABELS
+from tools.session_io import SWIM_LABELS, new_output
 
 
 def review(rec, marks):
@@ -58,13 +58,135 @@ def review(rec, marks):
     return rows, insights
 
 
+
+def explain(rec, mark, marks):
+    """Describe the evidence available for one manually marked interval."""
+    try:
+        m = strokes.measurements(rec, mark)
+    except ValueError as error:
+        return (f"The readings in {mark.trial_id} cannot support a continuous movement comparison. "
+                f"{error} Review the trace and adjust the interval or exclude it from the comparison.")
+    c = strokes.context(mark, marks, 25)
+    start = rec.to_elapsed(mark.start_us)
+    paragraphs = [
+        f"{mark.trial_id} starts {start:.2f} seconds into the recording and lasts {mark.seconds:.2f} seconds."
+    ]
+    if "length_id" in c:
+        paragraphs[0] += f" It begins {c['seconds_into_length']:.2f} seconds into {c['length_id']}."
+    if mark.kind == "stroke":
+        paragraphs[0] += f" This corresponds to {60 / mark.seconds:.1f} marked wrist cycles per minute."
+        peers = []
+        for item in marks:
+            if (item != mark and item.kind == "stroke" and item.label == mark.label
+                    and item.source != "uncertain" and item.label in SWIM_LABELS):
+                try:
+                    strokes.crop(rec, item)
+                    peers.append(item.seconds)
+                except ValueError:
+                    continue
+        if mark.label in SWIM_LABELS and mark.source != "uncertain" and peers:
+            delta = mark.seconds - float(np.median(peers))
+            if abs(delta) < .01:
+                paragraphs[0] += " Its duration matches the median of the other usable marked cycles of this style to one hundredth of a second."
+            else:
+                paragraphs[0] += (f" It is {abs(delta):.2f} seconds {'longer' if delta > 0 else 'shorter'} than "
+                                  "the median of the other usable marked cycles of this style.")
+        else:
+            paragraphs[0] += " Confirm the style and mark another usable cycle of the same style to compare rhythm."
+
+    if "roll_span_deg" in m:
+        paragraphs.append(
+            f"During this interval, relative roll spans {m['roll_span_deg']:.1f} degrees, "
+            f"pitch spans {m['pitch_span_deg']:.1f} degrees and yaw spans {m['yaw_span_deg']:.1f} degrees. "
+            "These describe rotation around the reference axes established by the filter. "
+            "Use the 3D replay to compare the motion with another stroke taken with the same mounting and reference.")
+    else:
+        paragraphs.append("The filter has no continuous orientation estimate for this interval. "
+                          "Review the raw signals and the stationary reference before interpreting wrist angles.")
+
+    window = strokes.crop(rec, mark)
+    rates = np.linalg.norm(rec.gyro[window], axis=1)
+    peak_offset = (int(rec.t_us[window][int(np.argmax(rates))]) - mark.start_us) / 1e6
+    paragraphs.append(
+        f"The wrist rotated fastest {peak_offset:.2f} seconds after this interval began, "
+        f"reaching {m['peak_gyro_dps']:.1f} degrees per second. "
+        f"The largest acceleration magnitude was {m['peak_accel_g']:.2f} g, including gravity. "
+        "Replay this moment to check where the change in motion occurs.")
+
+    position = rec.positions[window]
+    if np.isfinite(position).all() and "roll_span_deg" in m:
+        spans = np.ptp(position, axis=0)
+        paragraphs.append(
+            f"The estimated displacement spans {spans[0]*100:.1f} centimetres along X, "
+            f"{spans[1]*100:.1f} along Y and {spans[2]*100:.1f} vertically along Z. "
+            "Integration drift can change these values. Use the path to inspect the estimated motion, "
+            "and use an independent reference for hand depth, wrist speed or position in the pool.")
+    else:
+        paragraphs.append("A continuous displacement estimate is unavailable here. "
+                          "Use the raw motion signals for this interval.")
+
+    phases = sorted((s for s in marks if s.kind == "phase" and
+                     mark.start_us <= s.start_us and s.end_us <= mark.end_us), key=lambda s: s.start_us)
+    if phases:
+        paragraphs.append("The manually marked parts of this interval are " + ", ".join(
+            f"{s.trial_id}, lasting {s.seconds:.2f} seconds and starting {(s.start_us-mark.start_us)/1e6:.2f} seconds in"
+            for s in phases) + ". Select a phase in the review panel to inspect its own motion.")
+    elif mark.kind != "phase":
+        paragraphs.append("Mark entry, pull or recovery intervals if you want feedback on those specific parts. "
+                          "A wrist-rotation peak alone does not establish when the fingertips entered the water.")
+    paragraphs.append("For the coach, replay the fastest-rotation moment and compare it with a cycle of the same "
+                      "style using consistent boundaries. Any change in form or fatigue needs confirmation from observation.")
+    return "\n\n".join(paragraphs)
+
+
+def overview(rec, marks):
+    rows, insights = review(rec, marks)
+    paragraphs = [f"The recording contains {len(rows)} marked wrist cycles."]
+    if strokes.provenance(rec) == "synthetic":
+        paragraphs[0] = "This practice recording contains generated motion. " + paragraphs[0]
+    paragraphs.extend(insights)
+    groups = defaultdict(list)
+    for r in rows:
+        if r["spin"] is not None and r["mark"].source != "uncertain" and r["mark"].label in SWIM_LABELS:
+            groups[r["mark"].label].append(r)
+    for style, group in groups.items():
+        by_length = defaultdict(list)
+        for r in group:
+            if r["length"] != "—":
+                by_length[r["length"]].append(r)
+        ordered = list(by_length.items())
+        if len(ordered) >= 2:
+            (first_id, first), (last_id, last) = ordered[0], ordered[-1]
+            first_time = np.median([r["mark"].seconds for r in first])
+            last_time = np.median([r["mark"].seconds for r in last])
+            paragraphs.append(
+                f"For {style.lower()}, the median marked cycle lasted {first_time:.2f} seconds in {first_id} "
+                f"and {last_time:.2f} seconds in {last_id}. Compare the traces to investigate changes in rhythm.")
+    if not rows:
+        paragraphs.append("Load matching marks or mark individual strokes to begin the review.")
+    elif not insights:
+        paragraphs.append("Check the quality of the readings and confirm style labels before comparing cycles.")
+    if not any(len({r["length"] for r in g if r["length"] != "—"}) >= 2 for g in groups.values()):
+        paragraphs.append("Mark the same style on another length to compare changes across the swim.")
+    paragraphs.append("Technique grades, efficiency percentages and haptic cues need validated criteria. "
+                      "The comparisons here help a coach choose moments to review.")
+    return "\n\n".join(paragraphs)
+
+
+def export(path, rec, marks):
+    with new_output(path, encoding="utf-8") as stream:
+        stream.write(f"Coach review of {rec.name}\n\n")
+        stream.write(overview(rec, marks) + "\n")
+        for mark in sorted((s for s in marks if s.kind == "stroke"), key=lambda s: s.start_us):
+            stream.write("\n" + explain(rec, mark, marks) + "\n")
+
 def show(parent):
     parent.pause()
     rec = parent.recording
     rows, insights = review(rec, parent.segments)
     dialog = W.QDialog(parent)
     dialog.setWindowTitle("Coach feedback")
-    dialog.resize(810, 560)
+    dialog.resize(850, 740)
     layout = W.QVBoxLayout(dialog)
     layout.setSpacing(10)
     def paragraph(text, role=""):
@@ -79,11 +201,10 @@ def show(parent):
     origin = "Synthetic practice recording" if strokes.provenance(rec) == "synthetic" else "Device recording"
     paragraph(f"{origin}   ·   {rec.name}   ·   {len(rows)} marked strokes", "muted")
     if rows:
-        paragraph("What changed during the recording", "heading")
-        for line in insights:
-            paragraph(line)
-        if not insights:
-            paragraph("Check the data quality and style labels below before comparing cycles.")
+        summary = W.QTextBrowser()
+        summary.setPlainText(overview(rec, parent.segments))
+        summary.setMinimumHeight(125)
+        layout.addWidget(summary, 1)
         paragraph("Select a stroke to inspect", "heading")
         table = W.QTableWidget(len(rows), 6)
         table.setHorizontalHeaderLabels(["Stroke", "Style", "Length", "Start (s)", "Cycle (s)", "Peak (°/s)"])
@@ -100,14 +221,13 @@ def show(parent):
             for j, value in enumerate(values):
                 table.setItem(i, j, W.QTableWidgetItem(value))
         layout.addWidget(table, 1)
-        cue = paragraph("")
+        cue = W.QTextBrowser()
+        cue.setMinimumHeight(180)
+        layout.addWidget(cue, 2)
         def selected():
             i = table.currentRow()
             if i >= 0:
-                r = rows[i]
-                peak = (f"Fastest wrist rotation occurred {r['peak_offset']:.2f} s into the cycle. "
-                        if "peak_offset" in r else "")
-                cue.setText(peak + r["note"])
+                cue.setPlainText(explain(rec, rows[i]["mark"], parent.segments))
         table.currentCellChanged.connect(lambda *_: selected())
         table.selectRow(0)
         selected()

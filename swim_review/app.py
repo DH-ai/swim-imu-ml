@@ -450,6 +450,7 @@ class ReviewWindow(QtW.QMainWindow):
         layout.addWidget(self.table, 1)
         self.stroke_feedback = label("", "metric", wrap=True)
         layout.addWidget(self.stroke_feedback)
+        layout.addWidget(button("Export coach review…", self.export_coach_review))
         layout.addWidget(button("Export stroke feedback…", self.export_stroke_feedback))
         layout.addWidget(button("Export stroke features…", self.export_stroke_features))
         layout.addLayout(row(button("Train classifier…", self.train_classifier),
@@ -949,7 +950,7 @@ class ReviewWindow(QtW.QMainWindow):
 
     def show_feedback(self, item):
         try:
-            report = strokes.describe(self.recording, item, self.segments, self.pool_length.value())
+            report = coach.explain(self.recording, item, self.segments)
             if item.kind == "stroke" and self.stroke_model is not None:
                 try:
                     style = strokes.predict(self.stroke_model, self.recording, item)
@@ -962,6 +963,15 @@ class ReviewWindow(QtW.QMainWindow):
         except ValueError as error:
             report = str(error)
         self.stroke_feedback.setText(report)
+
+    def export_coach_review(self):
+        path = self.output_path("Export coach review", ".coach.txt", "Text (*.txt)")
+        if path:
+            try:
+                coach.export(path, self.recording, self.segments)
+                self.message(f"Saved the coach review to {Path(path).name}")
+            except (OSError, ValueError) as error:
+                self.message(str(error))
 
     def export_stroke_feedback(self):
         path = self.output_path("Export stroke feedback", ".feedback.csv", "CSV (*.csv)")
