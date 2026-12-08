@@ -12,6 +12,29 @@ source .venv/bin/activate
 python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-learn==1.6.1 joblib==1.6.0
 ```
 
+## Swim Review desktop app
+
+From the repository root, activate the environment above and install the desktop dependencies. Open an SD recording or run a synthetic practice session.
+
+```sh
+python -m pip install -r requirements-review.txt
+python -m swim_review --file /path/to/S000002.BIN
+```
+
+**Practice without the watch.** Generate two synthetic recordings in a fresh directory, then open the first with its length, stroke and phase annotations.
+
+```sh
+python -m tools.stroke_demo ../stroke-practice
+python -m swim_review --file ../stroke-practice/SYNTHETIC_STROKES_TRAIN.BIN --marks ../stroke-practice/SYNTHETIC_STROKES_TRAIN.marks.json
+```
+
+1. Press **Play** to see the wrist model and six-axis traces. **Pool lane** shows elapsed progress along marked lengths. For live preview, use **Live watch** with compatible USB or Bluetooth firmware.
+2. Select **stroke-01**, move the playhead to 4.70 seconds, and choose **Set end → Update segment**. Use **Save marks** to preserve the trim. For new annotations, choose **New**, select **Length**, **Stroke** or **Phase**, set both boundaries and add the label.
+3. Select a stroke to inspect duration, angular speed, acceleration and estimated rotation spans. **Export stroke feedback** creates a comparison table. **Export labeled CSV** preserves individual timestamped samples.
+4. Choose **Export stroke features**, then **Train classifier**. Select the exported CSV and save the model JSON. Open the SECOND binary, load its matching marks, and select a stroke to see the suggested style. **Load classifier** restores a saved model after restarting the app.
+
+The per-stroke model uses labeled examples from at least two styles. The two generated motions have assigned teaching labels. Assess classification on independent pool recordings before reporting swimmer accuracy.
+
 ## Train the public baseline
 
 Use a separate checkout of the [Brunner et al. swimming dataset](https://github.com/brunnergino/swimming-recognition-lap-counting). Its `processed_30hz_relabeled` directory should contain one folder per swimmer. Set `DATA_REPO` to the root of that checkout and use a fresh output directory for each run.
